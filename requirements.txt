@@ -10,8 +10,9 @@ lithic>=0.40.0
 supabase>=2.3.0
 
 # Pydantic for data validation
-pydantic>=2.5.0
+pydantic[email]>=2.5.0
 pydantic-settings>=2.1.0
+email-validator>=2.0.0
 
 # HTTP client
 httpx>=0.26.0
