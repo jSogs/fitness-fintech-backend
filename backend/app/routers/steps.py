@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from ..database import get_db, Tables
 from ..dependencies import get_current_user, AuthenticatedUser
 from ..services.rewards_engine import RewardsEngine, get_rewards_engine
+from ..services.notification_service import get_notification_service
 
 
 router = APIRouter()
@@ -166,6 +167,14 @@ async def sync_steps(
             "points_awarded": points_awarded,
         }).execute()
         record = result.data[0]
+        
+        # Send notification if points were earned
+        if points_awarded > 0:
+            try:
+                notifier = get_notification_service(db)
+                await notifier.steps_reward(user.user_id, request.steps, points_awarded)
+            except Exception:
+                pass
     
     return StepsLogResponse(
         id=record["id"],

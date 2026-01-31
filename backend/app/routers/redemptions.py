@@ -14,6 +14,7 @@ from enum import Enum
 
 from ..database import get_db, Tables
 from ..dependencies import get_current_user, AuthenticatedUser
+from ..services.notification_service import get_notification_service
 
 
 router = APIRouter()
@@ -338,6 +339,17 @@ async def redeem_reward(
         db.table("reward_catalog").update({
             "inventory": reward["inventory"] - 1,
         }).eq("id", reward["id"]).execute()
+    
+    # Send notification
+    try:
+        notifier = get_notification_service(db)
+        await notifier.redemption_completed(
+            user_id=user.user_id,
+            reward_name=reward["name"],
+            points_spent=points_cost,
+        )
+    except Exception:
+        pass
     
     return RedemptionResponse(
         id=redemption_id,

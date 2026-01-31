@@ -17,6 +17,7 @@ from ..models.schemas import (
     CardStatus,
     SuccessResponse,
 )
+from ..services.notification_service import get_notification_service
 
 router = APIRouter()
 
@@ -135,6 +136,17 @@ async def create_card(
         
         result = db.table(Tables.CARDS).insert(card_data).execute()
         card_record = result.data[0]
+        
+        # Send notification
+        try:
+            notifier = get_notification_service(db)
+            await notifier.card_issued(
+                user_id=user.user_id,
+                card_type=request.card_type.value,
+                last_four=lithic_card.get("last_four", "****"),
+            )
+        except Exception:
+            pass
         
         return CardDetailsResponse(
             id=card_record["id"],
@@ -279,6 +291,17 @@ async def freeze_unfreeze_card(
         # Update in database
         db.table(Tables.CARDS).update({"status": new_status.value}).eq("id", card_id).execute()
         
+        # Send notification
+        try:
+            notifier = get_notification_service(db)
+            last_four = card_record.get("last_four", "****")
+            if request.freeze:
+                await notifier.card_frozen(user.user_id, last_four)
+            else:
+                await notifier.card_unfrozen(user.user_id, last_four)
+        except Exception:
+            pass
+        
         return CardResponse(
             id=card_record["id"],
             card_type=CardType(card_record["card_type"]),
@@ -331,6 +354,13 @@ async def cancel_card(
         
         # Update in database
         db.table(Tables.CARDS).update({"status": CardStatus.CANCELLED.value}).eq("id", card_id).execute()
+        
+        # Send notification
+        try:
+            notifier = get_notification_service(db)
+            await notifier.card_cancelled(user.user_id, card_record.get("last_four", "****"))
+        except Exception:
+            pass
         
         return SuccessResponse(
             success=True,

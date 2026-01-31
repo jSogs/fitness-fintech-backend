@@ -11,6 +11,7 @@ from enum import Enum
 from ..database import get_db, Tables
 from ..dependencies import get_current_user, verify_kyc_approved, AuthenticatedUser
 from ..services.lithic_service import get_lithic_service
+from ..services.notification_service import get_notification_service
 
 
 router = APIRouter()
@@ -673,6 +674,17 @@ async def _simulate_funding(
         print(f"Warning: Transaction insert failed: {e}")
     
     print(f"Debug: Simulated funding complete! New balance: ${new_balance}")
+    
+    # Send notification
+    try:
+        notifier = get_notification_service(db)
+        await notifier.funding_completed(
+            user_id=user.user_id,
+            amount=float(request.amount),
+            direction=request.direction.value,
+        )
+    except Exception:
+        pass
     
     return FundingTransferResponse(
         id=transfer_id,

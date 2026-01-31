@@ -7,6 +7,7 @@ from datetime import datetime
 from ..database import get_db, Tables
 from ..dependencies import get_current_user, AuthenticatedUser
 from ..services.lithic_service import LithicService, get_lithic_service
+from ..services.notification_service import get_notification_service
 from ..models.schemas import (
     KYCSubmitRequest,
     KYCStatusResponse,
@@ -127,6 +128,20 @@ async def submit_kyc(
             status_reasons = None
         elif status_reasons is not None and not isinstance(status_reasons, dict):
             status_reasons = {"details": status_reasons}
+
+        # Send notification based on status
+        try:
+            notifier = get_notification_service(db)
+            if mapped_status == KYCStatus.ACCEPTED:
+                await notifier.kyc_approved(user.user_id)
+            elif mapped_status == KYCStatus.REJECTED:
+                await notifier.kyc_rejected(user.user_id)
+            elif mapped_status == KYCStatus.PENDING_DOCUMENT:
+                await notifier.kyc_pending_documents(user.user_id)
+            else:
+                await notifier.kyc_submitted(user.user_id)
+        except Exception:
+            pass  # Don't fail KYC submission if notification fails
 
         return KYCStatusResponse(
             user_id=user.user_id,

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "lithic": {
+      "command": "npx",
+      "args": ["-y", "@anthropic/lithic-mcp-server"],
+      "env": {
+        "LITHIC_API_KEY": "c0fc5507-73b5-4de0-8dde-a276e3b922f6",
+        "LITHIC_API_BASE_URL": "https://sandbox.lithic.com/v1"
+      }
+    }
+  }
+}

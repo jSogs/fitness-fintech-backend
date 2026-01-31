@@ -10,6 +10,7 @@ from ..database import get_db, Tables
 from ..dependencies import get_current_user, AuthenticatedUser
 from ..services.rewards_engine import RewardsEngine, get_rewards_engine
 from ..services.ai_verification import get_ai_verification_service, FoodVerificationResult
+from ..services.notification_service import get_notification_service
 from ..models.schemas import (
     MealLogRequest,
     MealLogResponse,
@@ -138,6 +139,13 @@ async def log_meal(
             db.table(Tables.MEAL_LOGS).update({
                 "points_awarded": points_awarded
             }).eq("id", meal_record["id"]).execute()
+            
+            # Send notification
+            try:
+                notifier = get_notification_service(db)
+                await notifier.meal_reward(user.user_id, points_awarded, verification.health_score)
+            except Exception:
+                pass
     
     return MealVerificationResponse(
         id=meal_record["id"],
