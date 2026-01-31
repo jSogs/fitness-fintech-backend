@@ -72,26 +72,40 @@ async def get_profile(
     Get the current user's profile including billing address.
     """
     # Get profile
-    profile_result = db.table(Tables.PROFILES).select("*").eq("user_id", user.user_id).maybe_single().execute()
-    profile = profile_result.data or {}
+    profile = {}
+    try:
+        profile_result = db.table(Tables.PROFILES).select("*").eq("user_id", user.user_id).maybe_single().execute()
+        profile = profile_result.data or {} if profile_result else {}
+    except Exception:
+        pass
     
     # Get KYC data (for billing address and status)
-    kyc_result = db.table(Tables.KYC_STATUS).select(
-        "status, address_line1, address_line2, city, state, postal_code, country"
-    ).eq("user_id", user.user_id).maybe_single().execute()
-    kyc = kyc_result.data or {}
-    
-    # Build billing address if available
+    kyc = {}
     billing_address = None
-    if kyc.get("address_line1"):
-        billing_address = BillingAddress(
-            address_line1=kyc.get("address_line1"),
-            address_line2=kyc.get("address_line2"),
-            city=kyc.get("city"),
-            state=kyc.get("state"),
-            postal_code=kyc.get("postal_code"),
-            country=kyc.get("country", "USA"),
-        )
+    try:
+        # First try with address columns
+        kyc_result = db.table(Tables.KYC_STATUS).select(
+            "status, address_line1, address_line2, city, state, postal_code, country"
+        ).eq("user_id", user.user_id).maybe_single().execute()
+        kyc = kyc_result.data or {} if kyc_result else {}
+        
+        # Build billing address if available
+        if kyc.get("address_line1"):
+            billing_address = BillingAddress(
+                address_line1=kyc.get("address_line1"),
+                address_line2=kyc.get("address_line2"),
+                city=kyc.get("city"),
+                state=kyc.get("state"),
+                postal_code=kyc.get("postal_code"),
+                country=kyc.get("country", "USA"),
+            )
+    except Exception:
+        # If address columns don't exist, just get status
+        try:
+            kyc_result = db.table(Tables.KYC_STATUS).select("status").eq("user_id", user.user_id).maybe_single().execute()
+            kyc = kyc_result.data or {} if kyc_result else {}
+        except Exception:
+            pass
     
     return ProfileResponse(
         user_id=user.user_id,
