@@ -168,6 +168,7 @@ class TransactionResponse(BaseModel):
     mcc: Optional[str] = None
     merchant_name: Optional[str] = None
     description: Optional[str] = None
+    receipt_url: Optional[str] = None
     reward_claimed: bool = False
     created_at: datetime
 

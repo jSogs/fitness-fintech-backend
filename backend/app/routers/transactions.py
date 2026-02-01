@@ -64,6 +64,7 @@ async def list_transactions(
             mcc=txn.get("mcc"),
             merchant_name=txn.get("merchant_name"),
             description=txn.get("description"),
+            receipt_url=txn.get("receipt_url"),
             reward_claimed=txn.get("reward_claimed", False),
             created_at=txn["created_at"],
         ))
@@ -158,6 +159,7 @@ async def get_transaction(
         mcc=txn.get("mcc"),
         merchant_name=txn.get("merchant_name"),
         description=txn.get("description"),
+        receipt_url=txn.get("receipt_url"),
         reward_claimed=txn.get("reward_claimed", False),
         created_at=txn["created_at"],
     )
