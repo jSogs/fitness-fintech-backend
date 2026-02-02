@@ -13,11 +13,14 @@ from ..models.schemas import (
     CardResponse,
     CardDetailsResponse,
     CardFreezeRequest,
+    CardSettingsUpdateRequest,
     CardType,
     CardStatus,
+    SpendingLimitPeriod,
     SuccessResponse,
 )
 from ..services.notification_service import get_notification_service
+from decimal import Decimal
 
 router = APIRouter()
 
@@ -154,6 +157,9 @@ async def create_card(
             status=card_status,
             last_four=lithic_card.get("last_four"),
             expiry_date=expiry_date,
+            card_name=card_record.get("card_name"),
+            spending_limit=Decimal(str(card_record["spending_limit"])) if card_record.get("spending_limit") else None,
+            spending_limit_period=SpendingLimitPeriod(card_record["spending_limit_period"]) if card_record.get("spending_limit_period") else None,
             created_at=card_record["created_at"],
             card_number=lithic_card.get("pan"),
             cvv=lithic_card.get("cvv"),
@@ -186,6 +192,9 @@ async def list_cards(
             status=CardStatus(card_record["status"]),
             last_four=card_record.get("last_four"),
             expiry_date=card_record.get("expiry_date"),
+            card_name=card_record.get("card_name"),
+            spending_limit=Decimal(str(card_record["spending_limit"])) if card_record.get("spending_limit") else None,
+            spending_limit_period=SpendingLimitPeriod(card_record["spending_limit_period"]) if card_record.get("spending_limit_period") else None,
             created_at=card_record["created_at"],
         ))
     
@@ -242,6 +251,9 @@ async def get_card_details(
         status=CardStatus(card_record["status"]),
         last_four=card_record.get("last_four"),
         expiry_date=card_record.get("expiry_date"),
+        card_name=card_record.get("card_name"),
+        spending_limit=Decimal(str(card_record["spending_limit"])) if card_record.get("spending_limit") else None,
+        spending_limit_period=SpendingLimitPeriod(card_record["spending_limit_period"]) if card_record.get("spending_limit_period") else None,
         created_at=card_record["created_at"],
         card_number=card_record.get("card_number"),  # From DB (stored at creation)
         cvv=None,  # CVV only available at creation for security
@@ -308,6 +320,9 @@ async def freeze_unfreeze_card(
             status=new_status,
             last_four=card_record.get("last_four"),
             expiry_date=card_record.get("expiry_date"),
+            card_name=card_record.get("card_name"),
+            spending_limit=Decimal(str(card_record["spending_limit"])) if card_record.get("spending_limit") else None,
+            spending_limit_period=SpendingLimitPeriod(card_record["spending_limit_period"]) if card_record.get("spending_limit_period") else None,
             created_at=card_record["created_at"],
         )
         
@@ -316,6 +331,129 @@ async def freeze_unfreeze_card(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to update card: {str(e)}"
         )
+
+
+@router.patch("/{card_id}/settings", response_model=CardResponse)
+async def update_card_settings(
+    card_id: str,
+    request: CardSettingsUpdateRequest,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
+    """
+    Update card settings like name and spending limit.
+    
+    - card_name: Custom name for the card (e.g., "Groceries", "Travel")
+    - spending_limit: Maximum spend allowed per period
+    - spending_limit_period: daily, weekly, or monthly
+    """
+    # Get card from database
+    result = db.table(Tables.CARDS).select("*").eq("id", card_id).eq("user_id", user.user_id).single().execute()
+    
+    if not result.data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Card not found"
+        )
+    
+    card_record = result.data
+    
+    # Build update data
+    update_data = {}
+    if request.card_name is not None:
+        update_data["card_name"] = request.card_name
+    if request.spending_limit is not None:
+        update_data["spending_limit"] = float(request.spending_limit)
+    if request.spending_limit_period is not None:
+        update_data["spending_limit_period"] = request.spending_limit_period.value
+    
+    if not update_data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No settings to update"
+        )
+    
+    # Update in database
+    db.table(Tables.CARDS).update(update_data).eq("id", card_id).execute()
+    
+    # Fetch updated record
+    updated = db.table(Tables.CARDS).select("*").eq("id", card_id).single().execute()
+    card = updated.data
+    
+    return CardResponse(
+        id=card["id"],
+        card_type=CardType(card["card_type"]),
+        status=CardStatus(card["status"]),
+        last_four=card.get("last_four"),
+        expiry_date=card.get("expiry_date"),
+        card_name=card.get("card_name"),
+        spending_limit=Decimal(str(card["spending_limit"])) if card.get("spending_limit") else None,
+        spending_limit_period=SpendingLimitPeriod(card["spending_limit_period"]) if card.get("spending_limit_period") else None,
+        created_at=card["created_at"],
+    )
+
+
+@router.get("/{card_id}/spending", response_model=dict)
+async def get_card_spending(
+    card_id: str,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
+    """
+    Get current spending for the card's limit period.
+    
+    Returns how much has been spent and how much is remaining
+    based on the card's spending limit settings.
+    """
+    from datetime import timedelta
+    
+    # Get card from database
+    result = db.table(Tables.CARDS).select("*").eq("id", card_id).eq("user_id", user.user_id).single().execute()
+    
+    if not result.data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Card not found"
+        )
+    
+    card = result.data
+    spending_limit = Decimal(str(card["spending_limit"])) if card.get("spending_limit") else None
+    period = card.get("spending_limit_period", "monthly")
+    
+    # Calculate period start date
+    today = datetime.utcnow().date()
+    if period == "daily":
+        period_start = today
+    elif period == "weekly":
+        period_start = today - timedelta(days=today.weekday())  # Monday
+    else:  # monthly
+        period_start = today.replace(day=1)
+    
+    # Get transactions for this card in the period
+    txn_result = db.table(Tables.TRANSACTIONS).select("amount, type").eq(
+        "card_id", card_id
+    ).gte("created_at", period_start.isoformat()).execute()
+    
+    # Sum up debits (spending)
+    total_spent = Decimal("0")
+    for txn in txn_result.data or []:
+        if txn.get("type") == "debit":
+            total_spent += Decimal(str(txn["amount"]))
+    
+    remaining = None
+    if spending_limit is not None:
+        remaining = max(Decimal("0"), spending_limit - total_spent)
+    
+    return {
+        "card_id": card_id,
+        "card_name": card.get("card_name"),
+        "spending_limit": float(spending_limit) if spending_limit else None,
+        "spending_limit_period": period,
+        "period_start": period_start.isoformat(),
+        "total_spent": float(total_spent),
+        "remaining": float(remaining) if remaining is not None else None,
+        "limit_reached": remaining is not None and remaining <= 0,
+    }
 
 
 @router.delete("/{card_id}", response_model=SuccessResponse)

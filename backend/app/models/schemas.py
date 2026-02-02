@@ -132,6 +132,13 @@ class CardCreateRequest(BaseModel):
     shipping_country: Optional[str] = "USA"
 
 
+class SpendingLimitPeriod(str, Enum):
+    """Spending limit period options."""
+    DAILY = "daily"
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+
+
 class CardResponse(BaseModel):
     """Card information response."""
     id: str
@@ -139,6 +146,9 @@ class CardResponse(BaseModel):
     status: CardStatus
     last_four: Optional[str] = None
     expiry_date: Optional[date] = None
+    card_name: Optional[str] = None
+    spending_limit: Optional[Decimal] = None
+    spending_limit_period: Optional[SpendingLimitPeriod] = None
     created_at: datetime
 
 
@@ -151,6 +161,13 @@ class CardDetailsResponse(CardResponse):
 class CardFreezeRequest(BaseModel):
     """Request to freeze/unfreeze a card."""
     freeze: bool = Field(..., description="True to freeze, False to unfreeze")
+
+
+class CardSettingsUpdateRequest(BaseModel):
+    """Request to update card settings."""
+    card_name: Optional[str] = Field(None, min_length=1, max_length=50, description="Custom name for the card")
+    spending_limit: Optional[Decimal] = Field(None, ge=0, le=100000, description="Spending limit amount")
+    spending_limit_period: Optional[SpendingLimitPeriod] = Field(None, description="Period for spending limit")
 
 
 # ============================================
