@@ -1,13 +1,16 @@
 """Rewards and points endpoints."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException, status, Header
 from supabase import Client
 from decimal import Decimal
-from typing import List
+from typing import List, Optional
+from datetime import date, datetime
+from pydantic import BaseModel
 
 from ..database import get_db, Tables
 from ..dependencies import get_current_user, AuthenticatedUser
 from ..services.rewards_engine import RewardsEngine, get_rewards_engine
+from ..config import get_settings
 from ..models.schemas import (
     RewardBalanceResponse,
     RewardHistoryItem,
@@ -19,6 +22,20 @@ from ..models.schemas import (
 router = APIRouter()
 
 
+class PointsSummaryResponse(BaseModel):
+    """Complete points summary with pending points."""
+    confirmed_points: int
+    pending_points: int
+    lifetime_points: int
+    weekly_spend: float
+    spend_to_unlock: float
+    minimum_required: float
+    threshold_met: bool
+    week_start: str
+    week_end: str
+    pending_expires_at: str
+
+
 @router.get("/balance", response_model=RewardBalanceResponse)
 async def get_reward_balance(
     user: AuthenticatedUser = Depends(get_current_user),
@@ -28,7 +45,7 @@ async def get_reward_balance(
     Get current reward balances for the user.
     
     Returns:
-    - total_points: Current available points
+    - total_points: Current available/confirmed points
     - lifetime_points: Total points ever earned
     - points_value_usd: Dollar value of current points (1000 pts = $5)
     - total_cashback: Current cashback balance (ledger only, not withdrawable in MVP)
@@ -64,6 +81,89 @@ async def get_reward_balance(
         total_cashback=total_cashback,
         lifetime_cashback=lifetime_cashback,
     )
+
+
+@router.get("/points-summary", response_model=PointsSummaryResponse)
+async def get_points_summary(
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
+    """
+    Get complete points summary including pending points.
+    
+    This is the primary endpoint for the frontend to show:
+    - Confirmed (spendable) points
+    - Pending points (unlock by meeting weekly spend)
+    - Weekly spend progress
+    - When pending points expire
+    
+    Example response:
+    {
+        "confirmed_points": 500,
+        "pending_points": 200,
+        "weekly_spend": 75.00,
+        "spend_to_unlock": 25.00,
+        "threshold_met": false,
+        "pending_expires_at": "2026-02-02T23:59:59Z"
+    }
+    """
+    rewards_engine = get_rewards_engine(db)
+    summary = await rewards_engine.get_points_summary(user.user_id)
+    
+    return PointsSummaryResponse(**summary)
+
+
+@router.post("/process-weekly")
+async def process_weekly_pending_points(
+    x_cron_secret: Optional[str] = Header(None, alias="X-Cron-Secret"),
+    db: Client = Depends(get_db),
+):
+    """
+    Process all pending points for the week.
+    
+    THIS ENDPOINT IS FOR THE CRON JOB / EDGE FUNCTION ONLY.
+    It should be called every Sunday at 11:59 PM.
+    
+    For each user with pending points:
+    - If they met $100 weekly spend: pending → confirmed
+    - If they didn't: pending → expired
+    
+    Requires X-Cron-Secret header for authentication.
+    """
+    settings = get_settings()
+    
+    # Verify cron secret (set this in your environment)
+    expected_secret = getattr(settings, 'cron_secret', None) or 'default-cron-secret-change-me'
+    if x_cron_secret != expected_secret:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid cron secret"
+        )
+    
+    rewards_engine = get_rewards_engine(db)
+    result = await rewards_engine.process_weekly_pending_points()
+    
+    return result
+
+
+@router.get("/pending-history")
+async def get_pending_points_history(
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
+    """
+    Get history of weekly pending points processing.
+    
+    Shows past weeks and whether points were confirmed or expired.
+    """
+    result = db.table("weekly_points_processing").select("*").eq(
+        "user_id", user.user_id
+    ).order("week_start", desc=True).limit(12).execute()
+    
+    return {
+        "history": result.data or [],
+        "total": len(result.data or []),
+    }
 
 
 @router.get("/history", response_model=RewardHistoryResponse)

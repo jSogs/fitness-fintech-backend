@@ -297,6 +297,41 @@ class NotificationService:
             message=f"Your card balance is ${balance:.2f}. Consider adding funds.",
             data={"balance": balance, "action": "add_funds"},
         )
+    
+    # ============================================
+    # Pending Points Notifications
+    # ============================================
+    
+    async def pending_points_confirmed(self, user_id: str, points: int) -> Dict[str, Any]:
+        """Notify user when pending points are confirmed (hit $100 spend)."""
+        return await self.create(
+            user_id=user_id,
+            type=NotificationType.REWARD,
+            title="Points Unlocked!",
+            message=f"You hit your $100 weekly goal! {points:,} pending points are now confirmed and ready to spend.",
+            data={"points_confirmed": points, "action": "view_rewards"},
+        )
+    
+    async def pending_points_expired(self, user_id: str, points: int) -> Dict[str, Any]:
+        """Notify user when pending points expired (didn't hit $100 spend)."""
+        return await self.create(
+            user_id=user_id,
+            type=NotificationType.REWARD,
+            title="Points Expired",
+            message=f"{points:,} pending points expired because the $100 weekly spend wasn't reached. Keep going this week!",
+            data={"points_expired": points},
+        )
+    
+    async def weekly_spend_progress(self, user_id: str, current: float, goal: float, pending_points: int) -> Dict[str, Any]:
+        """Notify user of their weekly spend progress (optional, for engagement)."""
+        remaining = max(0, goal - current)
+        return await self.create(
+            user_id=user_id,
+            type=NotificationType.REWARD,
+            title="Almost There!",
+            message=f"You're ${remaining:.2f} away from unlocking {pending_points:,} pending points. Keep spending to hit your $100 goal!",
+            data={"current_spend": current, "goal": goal, "remaining": remaining, "pending_points": pending_points},
+        )
 
 
 def get_notification_service(db: Client) -> NotificationService:

@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     weekly_steps_points_cap: int = 500
     meal_points_base: int = 50
     
+    # Cron/Scheduled Jobs
+    cron_secret: str = "change-me-in-production"
+    
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
