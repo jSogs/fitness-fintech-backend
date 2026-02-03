@@ -520,6 +520,121 @@ class RewardsEngine:
         
         return final_points
     
+    async def award_sleep_points(
+        self,
+        user_id: str,
+        hours: float,
+        log_date: date,
+    ) -> Dict[str, Any]:
+        """
+        Award PENDING points for sleep.
+        
+        Rules:
+        - 7+ hours: 25 points per night (pending)
+        - 5+ nights/week of 7+ hours: 150 bonus points (pending)
+        - Weekly cap: 325 points (7*25 + 150)
+        
+        Points will be confirmed at end of week if spending threshold met.
+        
+        Returns dict with points_awarded, bonus_awarded, total_nights_this_week
+        """
+        week_start, _ = self.get_week_boundaries(log_date)
+        
+        points_awarded = 0
+        bonus_awarded = 0
+        
+        # Check if 7+ hours
+        min_hours = self.settings.sleep_minimum_hours
+        if hours < min_hours:
+            return {
+                "points_awarded": 0,
+                "bonus_awarded": 0,
+                "qualifies": False,
+                "hours_logged": hours,
+                "minimum_required": min_hours,
+            }
+        
+        # Get current week's sleep logs to check cap and consistency
+        weekly_sleep = self.db.table("sleep_logs").select(
+            "hours, points_awarded, date"
+        ).eq("user_id", user_id).gte(
+            "date", week_start.isoformat()
+        ).execute()
+        
+        # Calculate current weekly points (excluding today if already logged)
+        current_weekly_points = sum(
+            r.get("points_awarded", 0) 
+            for r in weekly_sleep.data 
+            if r.get("date") != log_date.isoformat()
+        )
+        
+        # Count qualifying nights this week (7+ hours, excluding today)
+        qualifying_nights = sum(
+            1 for r in weekly_sleep.data 
+            if r.get("hours", 0) >= min_hours and r.get("date") != log_date.isoformat()
+        )
+        
+        # Check weekly cap
+        weekly_cap = self.settings.sleep_weekly_cap
+        remaining_cap = max(0, weekly_cap - current_weekly_points)
+        
+        if remaining_cap <= 0:
+            return {
+                "points_awarded": 0,
+                "bonus_awarded": 0,
+                "qualifies": True,
+                "hours_logged": hours,
+                "weekly_cap_reached": True,
+            }
+        
+        # Award nightly points
+        nightly_points = self.settings.sleep_points_per_night
+        points_awarded = min(nightly_points, remaining_cap)
+        
+        if points_awarded > 0:
+            await self._create_reward(
+                user_id=user_id,
+                transaction_id=None,
+                points=points_awarded,
+                reward_type="sleep",
+                description=f"{hours:.1f} hours sleep on {log_date.isoformat()}",
+                status=PointsStatus.PENDING,
+                week_start=week_start,
+            )
+        
+        # Check for consistency bonus (5+ nights of 7+ hours)
+        # This night counts toward the total
+        total_qualifying_nights = qualifying_nights + 1
+        consistency_threshold = self.settings.sleep_consistency_nights
+        
+        # Check if we just hit the threshold (to avoid awarding bonus multiple times)
+        if total_qualifying_nights == consistency_threshold:
+            bonus_points = self.settings.sleep_consistency_bonus
+            remaining_after_nightly = remaining_cap - points_awarded
+            bonus_awarded = min(bonus_points, remaining_after_nightly)
+            
+            if bonus_awarded > 0:
+                await self._create_reward(
+                    user_id=user_id,
+                    transaction_id=None,
+                    points=bonus_awarded,
+                    reward_type="sleep_consistency",
+                    description=f"Sleep consistency bonus: {consistency_threshold}+ nights of {min_hours}+ hours",
+                    status=PointsStatus.PENDING,
+                    week_start=week_start,
+                )
+        
+        return {
+            "points_awarded": points_awarded,
+            "bonus_awarded": bonus_awarded,
+            "total_points": points_awarded + bonus_awarded,
+            "qualifies": True,
+            "hours_logged": hours,
+            "qualifying_nights_this_week": total_qualifying_nights,
+            "nights_for_bonus": consistency_threshold,
+            "bonus_unlocked": total_qualifying_nights >= consistency_threshold,
+        }
+    
     async def process_weekly_pending_points(self, week_start: date = None) -> Dict[str, Any]:
         """
         Process all pending points for a given week.

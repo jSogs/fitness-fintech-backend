@@ -207,6 +207,24 @@ class NotificationService:
             data={"points": points, "health_score": health_score, "reward_type": "meal"},
         )
     
+    async def sleep_reward(self, user_id: str, hours: float, points: int) -> Dict[str, Any]:
+        return await self.create(
+            user_id=user_id,
+            type=NotificationType.REWARD,
+            title="Sleep Bonus!",
+            message=f"Great rest! {hours:.1f} hours of sleep earned you {points} pending points.",
+            data={"hours": hours, "points": points, "reward_type": "sleep"},
+        )
+    
+    async def sleep_consistency_bonus(self, user_id: str, nights: int, bonus_points: int) -> Dict[str, Any]:
+        return await self.create(
+            user_id=user_id,
+            type=NotificationType.REWARD,
+            title="Sleep Streak Bonus!",
+            message=f"Amazing! {nights} nights of quality sleep this week earned you a {bonus_points} point bonus!",
+            data={"nights": nights, "bonus_points": bonus_points, "reward_type": "sleep_consistency"},
+        )
+    
     # ============================================
     # Redemption Notifications
     # ============================================

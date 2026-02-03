@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     weekly_steps_points_cap: int = 500
     meal_points_base: int = 50
     
+    # Sleep Rewards Configuration
+    sleep_minimum_hours: float = 7.0  # Minimum hours for points
+    sleep_points_per_night: int = 25  # Points for 7+ hours
+    sleep_consistency_nights: int = 5  # Nights needed for bonus
+    sleep_consistency_bonus: int = 150  # Bonus for 5+ nights
+    sleep_weekly_cap: int = 325  # Max points per week (7*25 + 150)
+    
     # Cron/Scheduled Jobs
     cron_secret: str = "change-me-in-production"
     

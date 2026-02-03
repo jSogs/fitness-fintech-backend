@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .routers import kyc, cards, transactions, rewards, webhooks, meals, steps, wallet, plaid, simulate, redemptions, profile, notifications
+from .routers import kyc, cards, transactions, rewards, webhooks, meals, steps, sleep, wallet, plaid, simulate, redemptions, profile, notifications
 
 settings = get_settings()
 
@@ -35,6 +35,7 @@ app.include_router(transactions.router, prefix="/transactions", tags=["Transacti
 app.include_router(rewards.router, prefix="/rewards", tags=["Rewards"])
 app.include_router(meals.router, prefix="/meals", tags=["Meals"])
 app.include_router(steps.router, prefix="/steps", tags=["Steps"])
+app.include_router(sleep.router, prefix="/sleep", tags=["Sleep"])
 app.include_router(wallet.router, prefix="/wallet", tags=["Wallet & Funding"])
 app.include_router(plaid.router, prefix="/plaid", tags=["Plaid"])
 app.include_router(simulate.router, prefix="/simulate", tags=["Sandbox Simulation"])

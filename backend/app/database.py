@@ -32,4 +32,5 @@ class Tables:
     KYC_STATUS = "kyc_status"
     MEAL_LOGS = "meal_logs"
     STEPS_LOGS = "steps_logs"
+    SLEEP_LOGS = "sleep_logs"
     WALLETS = "wallets"
